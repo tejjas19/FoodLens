@@ -33,7 +33,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     await qc.cancelQueries();
     qc.clear();
     await supabase.auth.signOut();
-    navigate({ to: "/", replace: true });
+    navigate({ to: "/auth", replace: true });
   }
 
   return (
@@ -57,7 +57,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Button variant="ghost" size="sm" onClick={signOut}>
               <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">Sign out</span>
             </Button>
-          ) : null}
+          ) : (
+            <Button asChild size="sm">
+              <Link to="/auth">Sign in</Link>
+            </Button>
+          )}
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6 md:py-10">{children}</main>

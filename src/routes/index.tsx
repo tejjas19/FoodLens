@@ -32,6 +32,7 @@ function Landing() {
         <Logo />
         <div className="flex gap-2">
           <Button asChild variant="ghost" size="sm"><Link to="/community">Community</Link></Button>
+          <Button asChild size="sm"><Link to="/auth">Sign in</Link></Button>
         </div>
       </header>
 
