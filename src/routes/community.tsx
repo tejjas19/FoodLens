@@ -1,7 +1,6 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { Heart, ImageUp, Plus, Search, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -88,7 +87,7 @@ function CommunityPage() {
   }, [posts, q, sort, myTags]);
 
   async function toggleLike(p: Post) {
-    if (!user) { toast("Sign in to like posts"); return; }
+    if (!user) return;
     if (liked.has(p.id)) await supabase.from("post_likes").delete().eq("post_id", p.id).eq("user_id", user.id);
     else await supabase.from("post_likes").insert({ post_id: p.id, user_id: user.id });
     qc.invalidateQueries({ queryKey: ["posts"] });
@@ -111,7 +110,7 @@ function CommunityPage() {
             <p className="mt-1 text-muted-foreground">Share dishes, swap recipes, find your next healthy favourite.</p>
           </div>
           {user ? <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Share a dish</Button>
-            : <Button asChild variant="outline"><Link to="/auth">Sign in to share</Link></Button>}
+            : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
