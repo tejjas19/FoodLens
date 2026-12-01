@@ -17,7 +17,8 @@ describe("parseDataUrl", () => {
 
 describe("parseAnalysis", () => {
   it("accepts fenced JSON and fills missing fields with safe defaults", () => {
-    const out = parseAnalysis('\\x60\\x60\\x60json\\n{"name":"Apple","calories":"95","health_score":142.4,"confidence":3}\\n\\x60\\x60\\x60');
+    const fencedJson = ["```json", '{"name":"Apple","calories":"95","health_score":142.4,"confidence":3}', "```"].join("\n");
+    const out = parseAnalysis(fencedJson);
     expect(out.name).toBe("Apple");
     expect(out.calories).toBe(95);
     expect(out.health_score).toBe(100);

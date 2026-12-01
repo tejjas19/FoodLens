@@ -76,7 +76,7 @@ const analysisSchema = z.object({
 });
 
 export function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
-  const match = /^data:(image\\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
   if (!match) throw new Error("Unsupported image. Please upload a JPG or PNG photo.");
   return { mimeType: match[1]!, data: match[2]! };
 }
@@ -135,7 +135,7 @@ export async function analyzeWithGrok({
 }: AnalyzeOptions): Promise<FoodAnalysis> {
   if (!apiKey.trim()) throw new Error("GROK_API_KEY is empty.");
   const { mimeType, data } = parseDataUrl(image);
-  const prompt = FOOD_PROMPT + (note ? `\\nUser note: ${note}` : "");
+  const prompt = FOOD_PROMPT + (note ? `\nUser note: ${note}` : "");
 
   const response = await fetchImpl("https://api.x.ai/v1/responses", {
     method: "POST",
@@ -157,6 +157,7 @@ export async function analyzeWithGrok({
         ],
       }],
       text: { format: { type: "json_object" } },
+      store: false,
     }),
   });
 
