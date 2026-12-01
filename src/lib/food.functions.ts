@@ -19,7 +19,7 @@ export const analyzeFood = createServerFn({ method: "POST" })
   const apiKey = process.env["GROQ_API_KEY"];
 
   if (!apiKey) {
-    throw new Error("GROK_API_KEY is not configured.");
+    throw new Error("GROQ_API_KEY is not configured.");
   }
 
   return analyzeWithGrok({
