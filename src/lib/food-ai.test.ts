@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { analyzeWithGemini, parseAnalysis, parseDataUrl } from "./food-ai";
+import { analyzeWithGrok, parseAnalysis, parseDataUrl } from "./food-ai";
 
 const image = "data:image/jpeg;base64,AAAA";
-const reply = (obj: unknown, init?: ResponseInit) => new Response(JSON.stringify(obj), init);
-const candidate = (text: string) => ({ candidates: [{ content: { parts: [{ text }] } }] });
+const reply = (obj: unknown, init?: ResponseInit) =>
+  new Response(JSON.stringify(obj), init);
 
 describe("parseDataUrl", () => {
   it("splits mime type and payload", () => {
     expect(parseDataUrl(image)).toEqual({ mimeType: "image/jpeg", data: "AAAA" });
   });
+
   it("rejects non-base64 input", () => {
     expect(() => parseDataUrl("data:image/png,abc")).toThrow(/Unsupported image/);
   });
@@ -16,7 +17,7 @@ describe("parseDataUrl", () => {
 
 describe("parseAnalysis", () => {
   it("accepts fenced JSON and fills missing fields with safe defaults", () => {
-    const out = parseAnalysis('```json\n{"name":"Apple","calories":"95","health_score":142.4,"confidence":3}\n```');
+    const out = parseAnalysis('\\x60\\x60\\x60json\\n{"name":"Apple","calories":"95","health_score":142.4,"confidence":3}\\n\\x60\\x60\\x60');
     expect(out.name).toBe("Apple");
     expect(out.calories).toBe(95);
     expect(out.health_score).toBe(100);
@@ -24,31 +25,59 @@ describe("parseAnalysis", () => {
     expect(out.vitamins).toEqual([]);
     expect(out.recipes).toEqual([]);
   });
+
   it("throws on non-JSON", () => {
     expect(() => parseAnalysis("sorry")).toThrow(/Couldn't read/);
   });
 });
 
-describe("analyzeWithGemini", () => {
-  it("sends the image to Gemini with the API key header", async () => {
-    const fetchImpl = vi.fn(async () => reply(candidate('{"name":"Salad","is_food":true,"calories":120}')));
-    const out = await analyzeWithGemini({ image, note: "no dressing", apiKey: "k", model: "m", fetchImpl });
+describe("analyzeWithGrok", () => {
+  it("sends the image to Grok with bearer authorization", async () => {
+    const fetchImpl = vi.fn(async () => reply({
+      output_text: '{"name":"Salad","is_food":true,"calories":120}',
+    }));
+
+    const out = await analyzeWithGrok({
+      image, note: "no dressing", apiKey: "test-key", model: "grok-4.7", fetchImpl,
+    });
     expect(out.name).toBe("Salad");
+    expect(out.calories).toBe(120);
+
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/m:generateContent");
-    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("k");
+    expect(url).toBe("https://api.x.ai/v1/responses");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
     const body = JSON.parse(init.body as string);
-    expect(body.contents[0].parts[1].inline_data).toEqual({ mime_type: "image/jpeg", data: "AAAA" });
-    expect(body.contents[0].parts[0].text).toContain("no dressing");
+    expect(body.model).toBe("grok-4.7");
+    expect(body.input[0].content[0]).toEqual({
+      type: "input_image",
+      image_url: "data:image/jpeg;base64,AAAA",
+      detail: "high",
+    });
+    expect(body.input[0].content[1].text).toContain("no dressing");
   });
 
-  it("maps quota errors to a friendly message", async () => {
-    const fetchImpl = vi.fn(async () => reply({ error: { message: "quota" } }, { status: 429 }));
-    await expect(analyzeWithGemini({ image, apiKey: "k", fetchImpl })).rejects.toThrow(/quota/i);
+  it("maps quota errors to a clear message", async () => {
+    const fetchImpl = vi.fn(async () =>
+      reply({ error: { message: "quota exceeded" } }, { status: 429 }),
+    );
+    await expect(analyzeWithGrok({ image, apiKey: "test-key", fetchImpl }))
+      .rejects.toThrow(/quota/i);
   });
 
-  it("reports blocked prompts", async () => {
-    const fetchImpl = vi.fn(async () => reply({ promptFeedback: { blockReason: "SAFETY" } }));
-    await expect(analyzeWithGemini({ image, apiKey: "k", fetchImpl })).rejects.toThrow(/declined/);
+  it("reports invalid API keys", async () => {
+    const fetchImpl = vi.fn(async () =>
+      reply({ error: { message: "invalid key" } }, { status: 401 }),
+    );
+    await expect(analyzeWithGrok({ image, apiKey: "bad-key", fetchImpl }))
+      .rejects.toThrow(/invalid key/i);
+  });
+
+  it("reports unavailable models", async () => {
+    const fetchImpl = vi.fn(async () =>
+      reply({ error: { message: "model not found" } }, { status: 404 }),
+    );
+    await expect(analyzeWithGrok({
+      image, apiKey: "test-key", model: "wrong-model", fetchImpl,
+    })).rejects.toThrow(/model not found/i);
   });
 });

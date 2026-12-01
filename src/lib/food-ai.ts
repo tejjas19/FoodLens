@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { FoodAnalysis } from "./food-types";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+export const DEFAULT_GROK_MODEL = "grok-4.7";
 
 const OUTPUT_SHAPE = `{
   "is_food": boolean,
@@ -67,25 +67,20 @@ const analysisSchema = z.object({
   minerals: z.array(nutrient).catch([]),
   tags: z.array(z.string()).catch([]),
   alternatives: z.array(z.object({ name: str, why: str, calories: num })).catch([]),
-  recipes: z
-    .array(
-      z.object({
-        title: str,
-        time_minutes: num,
-        ingredients: z.array(z.string()).catch([]),
-        steps: z.array(z.string()).catch([]),
-      }),
-    )
-    .catch([]),
+  recipes: z.array(z.object({
+    title: str,
+    time_minutes: num,
+    ingredients: z.array(z.string()).catch([]),
+    steps: z.array(z.string()).catch([]),
+  })).catch([]),
 });
 
 export function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
-  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
+  const match = /^data:(image\\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
   if (!match) throw new Error("Unsupported image. Please upload a JPG or PNG photo.");
   return { mimeType: match[1]!, data: match[2]! };
 }
 
-/** Extracts the JSON object from a model reply, tolerating markdown fences or stray prose. */
 export function parseAnalysis(text: string): FoodAnalysis {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
@@ -102,69 +97,85 @@ export function parseAnalysis(text: string): FoodAnalysis {
 }
 
 function friendlyError(status: number, body: string): string {
-  if (status === 429) return "The free AI quota is used up for now. Wait a minute (or until tomorrow) and try again.";
-  if (status === 401 || status === 403) return "The AI key was rejected. Check GEMINI_API_KEY in your environment settings.";
-  if (status === 404) return "The configured Gemini model was not found. Check GEMINI_MODEL.";
-  if (status === 503) return "The AI service is busy right now. Please try again in a moment.";
   try {
     const message = JSON.parse(body)?.error?.message;
-    if (typeof message === "string" && message) return message;
+    if (typeof message === "string" && message.trim()) return message;
   } catch {
-    /* fall through */
+    // Use status-specific fallback below.
   }
-  return "Analysis failed. Please try again.";
+  if (status === 401 || status === 403) return "Grok API key rejected. Check GROK_API_KEY.";
+  if (status === 404) return "Grok model or API endpoint not found. Check GROK_MODEL.";
+  if (status === 429) return "Grok API rate limit or credits limit reached.";
+  if (status >= 500) return "Grok service is temporarily unavailable. Please try again.";
+  return `Grok API request failed (HTTP ${status}).`;
 }
 
 type AnalyzeOptions = {
   image: string;
-  note?: string | undefined;
+  note?: string;
   apiKey: string;
-  model?: string | undefined;
+  model?: string;
   fetchImpl?: typeof fetch;
 };
 
-export async function analyzeWithGemini({
+type GrokResponse = {
+  output_text?: string;
+  output?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+};
+
+export async function analyzeWithGrok({
   image,
   note,
   apiKey,
-  model = DEFAULT_GEMINI_MODEL,
+  model = DEFAULT_GROK_MODEL,
   fetchImpl = fetch,
 }: AnalyzeOptions): Promise<FoodAnalysis> {
+  if (!apiKey.trim()) throw new Error("GROK_API_KEY is empty.");
   const { mimeType, data } = parseDataUrl(image);
-  const prompt = FOOD_PROMPT + (note ? `\nUser note: ${note}` : "");
+  const prompt = FOOD_PROMPT + (note ? `\\nUser note: ${note}` : "");
 
-  const res = await fetchImpl(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data } }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0.3 },
-      }),
+  const response = await fetchImpl("https://api.x.ai/v1/responses", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
     },
-  );
+    body: JSON.stringify({
+      model,
+      input: [{
+        role: "user",
+        content: [
+          {
+            type: "input_image",
+            image_url: `data:${mimeType};base64,${data}`,
+            detail: "high",
+          },
+          { type: "input_text", text: prompt },
+        ],
+      }],
+      text: { format: { type: "json_object" } },
+    }),
+  });
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    console.error("Gemini error", res.status, body.slice(0, 500));
-    throw new Error(friendlyError(res.status, body));
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    console.error("Grok API error", response.status, body.slice(0, 1000));
+    throw new Error(friendlyError(response.status, body));
   }
 
-  const json = (await res.json().catch(() => null)) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-    promptFeedback?: { blockReason?: string };
-  } | null;
+  const json = await response.json() as GrokResponse;
+  const text = json.output_text ??
+    json.output
+      ?.filter((item) => item.type === "message")
+      .flatMap((item) => item.content ?? [])
+      .filter((item) => item.type === "output_text")
+      .map((item) => item.text ?? "")
+      .join("") ??
+    "";
 
-  if (json?.promptFeedback?.blockReason) throw new Error("The AI declined to analyze this image.");
-  const candidate = json?.candidates?.[0];
-  const text = candidate?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  if (!text) {
-    throw new Error(
-      candidate?.finishReason === "SAFETY"
-        ? "The AI declined to analyze this image."
-        : "Couldn't read the analysis. Please try again.",
-    );
-  }
+  if (!text.trim()) throw new Error("Grok returned an empty analysis.");
   return parseAnalysis(text);
 }
