@@ -42,11 +42,15 @@ function Landing() {
             <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Vision AI nutrition
           </span>
           <h1 className="mt-5 text-5xl font-bold leading-[1.05] md:text-7xl">
-            Point. Shoot.<br /><span className="text-primary">Know what you eat.</span>
-          </h1>
-          <p className="mt-5 max-w-md text-lg text-muted-foreground">
-            FoodLens reads your plate from one photo and tells you calories, macros, micronutrients and how healthy it really is.
-          </p>
+           
+  Every meal has a story.
+  <br />
+  <span className="text-primary">Now you can read it.</span>
+</h1>
+<p className="mt-5 max-w-md text-lg text-muted-foreground">
+  Your meal has secrets, We reveal them.
+</p>
+
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg" className="shadow-glow">
               <Link to="/scan">Scan a meal <ArrowRight className="h-4 w-4" /></Link>
