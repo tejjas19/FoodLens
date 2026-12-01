@@ -152,27 +152,32 @@ export async function analyzeWithGrok({
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        model,
-        input: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "input_image",
-                image_url: `data:${mimeType};base64,${data}`,
-                detail: "high",
-              },
-              {
-                type: "input_text",
-                text: prompt,
-              },
-            ],
-          },
-        ],
-      }),
+      
+body: JSON.stringify({
+  model,
+  max_output_tokens: 1000,
+  reasoning: {
+    effort: "none",
+  },
+  input: [
+    {
+      role: "user",
+      content: [
+        {
+          type: "input_image",
+          image_url: `data:${mimeType};base64,${data}`,
+          detail: "high",
+        },
+        {
+          type: "input_text",
+          text: prompt,
+        },
+      ],
     },
-  );
+  ],
+}),
+    
+
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
