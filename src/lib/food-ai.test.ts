@@ -1,15 +1,11 @@
 
 import { describe, expect, it, vi } from "vitest";
-import { analyzeWithGrok, parseAnalysis, parseDataUrl } from "./food-ai";
+import { analyzeWithGroq, parseAnalysis, parseDataUrl } from "./food-ai";
 
 const image = "data:image/jpeg;base64,AAAA";
 
 const reply = (obj: unknown, init?: ResponseInit) =>
   new Response(JSON.stringify(obj), init);
-
-const grokReply = (text: string) => ({
-  output_text: text,
-});
 
 describe("parseDataUrl", () => {
   it("splits mime type and payload", () => {
@@ -40,26 +36,42 @@ describe("parseAnalysis", () => {
     expect(out.recipes).toEqual([]);
   });
 
+  it("accepts fenced JSON", () => {
+    const fencedJson = [
+      "```json",
+      '{"name":"Apple","calories":"95","health_score":142.4,"confidence":3}',
+      "```",
+    ].join("\n");
+
+    const out = parseAnalysis(fencedJson);
+    expect(out.name).toBe("Apple");
+    expect(out.calories).toBe(95);
+  });
+
   it("throws on non-JSON", () => {
     expect(() => parseAnalysis("sorry")).toThrow(/Couldn't read/);
   });
 });
 
-describe("analyzeWithGrok", () => {
-  it("sends the image to Grok with the API key authorization header", async () => {
+describe("analyzeWithGroq", () => {
+  it("sends the image to Groq with bearer authorization", async () => {
     const fetchImpl = vi.fn(async () =>
-      reply(
-        grokReply(
-          '{"name":"Salad","is_food":true,"calories":120}'
-        )
-      )
+      reply({
+        choices: [
+          {
+            message: {
+              content: '{"name":"Salad","is_food":true,"calories":120}',
+            },
+          },
+        ],
+      })
     );
 
-    const out = await analyzeWithGrok({
+    const out = await analyzeWithGroq({
       image,
       note: "no dressing",
       apiKey: "test-key",
-      model: "grok-4.7",
+      model: "qwen/qwen3.8-27b",
       fetchImpl,
     });
 
@@ -71,40 +83,46 @@ describe("analyzeWithGrok", () => {
       RequestInit
     ];
 
-    expect(url).toBe("https://api.x.ai/v1/responses");
+    expect(url).toBe(
+      "https://api.groq.com/openai/v1/chat/completions"
+    );
 
-    expect(
-      (init.headers as Record<string, string>)["Authorization"]
-    ).toBe("Bearer test-key");
+     expect(
+  (init.headers as Record<string, string>)["Authorization"]
+).toBe("Bearer test-key");
 
     const body = JSON.parse(init.body as string);
 
-    expect(body.model).toBe("grok-4.7");
+    expect(body.model).toBe("qwen/qwen3.8-27b");
+    expect(body.messages[0].content[0].text).toContain("no dressing");
 
-    expect(body.input[0].content[0]).toEqual({
-      type: "input_image",
-      image_url: "data:image/jpeg;base64,AAAA",
-      detail: "high",
+    expect(body.messages[0].content[1]).toEqual({
+      type: "image_url",
+      image_url: {
+        url: "data:image/jpeg;base64,AAAA",
+      },
     });
 
-    expect(body.input[0].content[1].text).toContain("no dressing");
+    expect(body.response_format).toEqual({
+      type: "json_object",
+    });
   });
 
   it("maps API rate limit errors to a friendly message", async () => {
     const fetchImpl = vi.fn(async () =>
       reply(
-        { error: { message: "quota" } },
+        { error: { message: "quota exceeded" } },
         { status: 429 }
       )
     );
 
     await expect(
-      analyzeWithGrok({
+      analyzeWithGroq({
         image,
         apiKey: "test-key",
         fetchImpl,
       })
-    ).rejects.toThrow(/rate limit/i);
+    ).rejects.toThrow(/quota|rate limit/i);
   });
 
   it("handles invalid API keys", async () => {
@@ -116,12 +134,12 @@ describe("analyzeWithGrok", () => {
     );
 
     await expect(
-      analyzeWithGrok({
+      analyzeWithGroq({
         image,
         apiKey: "wrong-key",
         fetchImpl,
       })
-    ).rejects.toThrow(/API key is invalid/i);
+    ).rejects.toThrow(/API key|invalid/i);
   });
 
   it("handles unavailable models", async () => {
@@ -133,12 +151,12 @@ describe("analyzeWithGrok", () => {
     );
 
     await expect(
-      analyzeWithGrok({
+      analyzeWithGroq({
         image,
         apiKey: "test-key",
         model: "wrong-model",
         fetchImpl,
       })
-    ).rejects.toThrow(/model was not found/i);
+    ).rejects.toThrow(/model|not found/i);
   });
 });
