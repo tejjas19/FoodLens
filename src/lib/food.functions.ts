@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { analyzeWithGrok } from "./food-ai";
+import { analyzeWithGroq } from "./food-ai";
 
 export const analyzeFood = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -12,13 +12,13 @@ export const analyzeFood = createServerFn({ method: "POST" })
     }).parse(d),
   )
   .handler(async ({ data }) => {
-    const apiKey = process.env["GROK_API_KEY"];
-    if (!apiKey) throw new Error("GROK_API_KEY is not configured.");
+    const apiKey = process.env["GROQ_API_KEY"];
+    if (!apiKey) throw new Error("GROQ_API_KEY is not configured.");
 
-    return analyzeWithGrok({
+    return analyzeWithGroq({
       image: data.image,
       note: data.note,
       apiKey,
-      model: process.env["GROK_MODEL"] || "grok-4.7",
+      model: process.env["GROQ_MODEL"] || "qwen/qwen3.8-27b",
     });
   });

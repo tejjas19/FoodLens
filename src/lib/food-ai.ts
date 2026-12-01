@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { FoodAnalysis } from "./food-types";
 
-export const DEFAULT_GROK_MODEL = "grok-4.7";
+export const DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
 
 const OUTPUT_SHAPE = `{
   "is_food": boolean,
@@ -103,11 +103,11 @@ function friendlyError(status: number, body: string): string {
   } catch {
     // Use status-specific fallback below.
   }
-  if (status === 401 || status === 403) return "Grok API key rejected. Check GROK_API_KEY.";
-  if (status === 404) return "Grok model or API endpoint not found. Check GROK_MODEL.";
-  if (status === 429) return "Grok API rate limit or credits limit reached.";
-  if (status >= 500) return "Grok service is temporarily unavailable. Please try again.";
-  return `Grok API request failed (HTTP ${status}).`;
+  if (status === 401 || status === 403) return "Groq API key rejected. Check GROQ_API_KEY.";
+  if (status === 404) return "Groq model or API endpoint not found. Check GROQ_MODEL.";
+  if (status === 429) return "Groq API rate limit or usage limit reached.";
+  if (status >= 500) return "Groq service is temporarily unavailable. Please try again.";
+  return `Groq API request failed (HTTP ${status}).`;
 }
 
 type AnalyzeOptions = {
@@ -118,26 +118,22 @@ type AnalyzeOptions = {
   fetchImpl?: typeof fetch;
 };
 
-type GrokResponse = {
-  output_text?: string;
-  output?: Array<{
-    type?: string;
-    content?: Array<{ type?: string; text?: string }>;
-  }>;
+type GroqResponse = {
+  choices?: Array<{ message?: { content?: string | null } }>;
 };
 
-export async function analyzeWithGrok({
+export async function analyzeWithGroq({
   image,
   note,
   apiKey,
-  model = DEFAULT_GROK_MODEL,
+  model = DEFAULT_GROQ_MODEL,
   fetchImpl = fetch,
 }: AnalyzeOptions): Promise<FoodAnalysis> {
-  if (!apiKey.trim()) throw new Error("GROK_API_KEY is empty.");
+  if (!apiKey.trim()) throw new Error("GROQ_API_KEY is empty.");
   const { mimeType, data } = parseDataUrl(image);
   const prompt = FOOD_PROMPT + (note ? `\nUser note: ${note}` : "");
 
-  const response = await fetchImpl("https://api.x.ai/v1/responses", {
+  const response = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -145,38 +141,31 @@ export async function analyzeWithGrok({
     },
     body: JSON.stringify({
       model,
-      input: [{
+      messages: [{
         role: "user",
         content: [
+          { type: "text", text: prompt },
           {
-            type: "input_image",
-            image_url: `data:${mimeType};base64,${data}`,
-            detail: "high",
+            type: "image_url",
+            image_url: { url: `data:${mimeType};base64,${data}` },
           },
-          { type: "input_text", text: prompt },
         ],
       }],
-      text: { format: { type: "json_object" } },
-      store: false,
+      response_format: { type: "json_object" },
+      temperature: 0.2,
+      max_completion_tokens: 4096,
     }),
   });
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    console.error("Grok API error", response.status, body.slice(0, 1000));
+    console.error("Groq API error", response.status, body.slice(0, 1000));
     throw new Error(friendlyError(response.status, body));
   }
 
-  const json = await response.json() as GrokResponse;
-  const text = json.output_text ??
-    json.output
-      ?.filter((item) => item.type === "message")
-      .flatMap((item) => item.content ?? [])
-      .filter((item) => item.type === "output_text")
-      .map((item) => item.text ?? "")
-      .join("") ??
-    "";
+  const json = await response.json() as GroqResponse;
+  const text = json.choices?.[0]?.message?.content ?? "";
 
-  if (!text.trim()) throw new Error("Grok returned an empty analysis.");
+  if (!text.trim()) throw new Error("Groq returned an empty analysis.");
   return parseAnalysis(text);
 }

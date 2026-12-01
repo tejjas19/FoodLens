@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { analyzeWithGrok, parseAnalysis, parseDataUrl } from "./food-ai";
+import { analyzeWithGroq, parseAnalysis, parseDataUrl } from "./food-ai";
 
 const image = "data:image/jpeg;base64,AAAA";
 const reply = (obj: unknown, init?: ResponseInit) =>
@@ -32,36 +32,36 @@ describe("parseAnalysis", () => {
   });
 });
 
-describe("analyzeWithGrok", () => {
-  it("sends the image to Grok with bearer authorization", async () => {
+describe("analyzeWithGroq", () => {
+  it("sends the image to Groq with bearer authorization", async () => {
     const fetchImpl = vi.fn(async () => reply({
-      output_text: '{"name":"Salad","is_food":true,"calories":120}',
+      choices: [{ message: { content: '{"name":"Salad","is_food":true,"calories":120}' } }],
     }));
 
-    const out = await analyzeWithGrok({
-      image, note: "no dressing", apiKey: "test-key", model: "grok-4.7", fetchImpl,
+    const out = await analyzeWithGroq({
+      image, note: "no dressing", apiKey: "test-key", model: "qwen/qwen3.8-27b", fetchImpl,
     });
     expect(out.name).toBe("Salad");
     expect(out.calories).toBe(120);
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://api.x.ai/v1/responses");
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key");
     const body = JSON.parse(init.body as string);
-    expect(body.model).toBe("grok-4.7");
-    expect(body.input[0].content[0]).toEqual({
-      type: "input_image",
-      image_url: "data:image/jpeg;base64,AAAA",
-      detail: "high",
+    expect(body.model).toBe("qwen/qwen3.8-27b");
+    expect(body.messages[0].content[0].text).toContain("no dressing");
+    expect(body.messages[0].content[1]).toEqual({
+      type: "image_url",
+      image_url: { url: "data:image/jpeg;base64,AAAA" },
     });
-    expect(body.input[0].content[1].text).toContain("no dressing");
+    expect(body.response_format).toEqual({ type: "json_object" });
   });
 
   it("maps quota errors to a clear message", async () => {
     const fetchImpl = vi.fn(async () =>
       reply({ error: { message: "quota exceeded" } }, { status: 429 }),
     );
-    await expect(analyzeWithGrok({ image, apiKey: "test-key", fetchImpl }))
+    await expect(analyzeWithGroq({ image, apiKey: "test-key", fetchImpl }))
       .rejects.toThrow(/quota/i);
   });
 
@@ -69,7 +69,7 @@ describe("analyzeWithGrok", () => {
     const fetchImpl = vi.fn(async () =>
       reply({ error: { message: "invalid key" } }, { status: 401 }),
     );
-    await expect(analyzeWithGrok({ image, apiKey: "bad-key", fetchImpl }))
+    await expect(analyzeWithGroq({ image, apiKey: "bad-key", fetchImpl }))
       .rejects.toThrow(/invalid key/i);
   });
 
@@ -77,7 +77,7 @@ describe("analyzeWithGrok", () => {
     const fetchImpl = vi.fn(async () =>
       reply({ error: { message: "model not found" } }, { status: 404 }),
     );
-    await expect(analyzeWithGrok({
+    await expect(analyzeWithGroq({
       image, apiKey: "test-key", model: "wrong-model", fetchImpl,
     })).rejects.toThrow(/model not found/i);
   });
